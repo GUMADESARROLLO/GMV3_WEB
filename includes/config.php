@@ -5,8 +5,9 @@
     $user       = $env['DB_USERNAME'];
     $pass       = $env['DB_PASSWORD'];
     $database   = $env['DB_DATABASE'];
+    $Port       = $env['DB_PORT'];
 
-    $connect = new mysqli($host, $user, $pass, $database);
+    $connect = new mysqli($host, $user, $pass, $database, $Port);
 
     if (!$connect) {
         die ("connection failed: " . mysqli_connect_error());
