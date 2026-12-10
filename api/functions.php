@@ -7,6 +7,37 @@ function getRuta($connect, $CODIGO_RUTA) {
     return $inforGrupo['RUTA'];
 }
 
+// Descuentos vigentes desde db_gumanet.descuentos (2 consultas, sin importar cuántos clientes).
+// - contado     : valor global, se toma el registro vigente más reciente.
+// - cancelacion : por cliente, se toma el registro vigente más reciente de cada cod_cliente.
+function getDescuentos($connect_gumanet) {
+    $descContado = 0;
+    $mapCancelacion = [];
+
+    $sql = "SELECT porcentaje FROM descuentos
+            WHERE tipo = 'contado' AND vigente_desde < CURDATE() + INTERVAL 1 DAY
+            ORDER BY vigente_desde DESC, id DESC LIMIT 1";
+    $res = mysqli_query($connect_gumanet, $sql);
+    if (!$res) error_log("getDescuentos (contado): " . mysqli_error($connect_gumanet));
+    if ($res && $row = mysqli_fetch_assoc($res)) {
+        $descContado = (float) $row['porcentaje'];
+    }
+
+    // Orden ascendente: al llenar el mapa, el último registro de cada cliente sobrescribe a los anteriores
+    $sql = "SELECT cod_cliente, porcentaje FROM descuentos
+            WHERE tipo = 'cancelacion' AND cod_cliente IS NOT NULL AND vigente_desde < CURDATE() + INTERVAL 1 DAY
+            ORDER BY vigente_desde ASC, id ASC";
+    $res = mysqli_query($connect_gumanet, $sql);
+    if (!$res) error_log("getDescuentos (cancelacion): " . mysqli_error($connect_gumanet));
+    if ($res) {
+        while ($row = mysqli_fetch_assoc($res)) {
+            $mapCancelacion[trim($row['cod_cliente'])] = (float) $row['porcentaje'];
+        }
+    }
+
+    return [$descContado, $mapCancelacion];
+}
+
 function dd(...$args) {
     foreach ($args as $var) {
         var_dump($var);

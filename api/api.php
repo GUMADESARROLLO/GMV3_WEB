@@ -541,6 +541,10 @@ if (isset($_GET['category_id'])) {
     //$sql_query = "SELECT T0.*,ISNULL(T1.DISPONIBLE, 0) AS SALDO_VINETA  FROM dbo.GMV3_MASTER_CLIENTES T0 LEFT JOIN PRODUCCION.dbo.view_master_cliente_vineta T1 ON T0.CLIENTE = T1.CLIENTE WHERE VENDEDOR='".$_GET['clients_id']."' AND ACTIVO ='S' ORDER BY NOMBRE";
 
     $query = $sqlsrv->fetchArray($sql_query, SQLSRV_FETCH_ASSOC);
+
+    // DESCUENTOS (db_gumanet.descuentos): se cargan una sola vez y se asignan en memoria
+    list($descContado, $mapCancelacion) = getDescuentos($connect_comentario);
+
     if (count($query)>0) {
         foreach ($query as $key) {
 
@@ -582,6 +586,8 @@ if (isset($_GET['category_id'])) {
             $dta[$i]['PLAN']         = $isPlan;
             $dta[$i]['vineta']       = number_format($key['SALDO_VINETA'],2);
             $dta[$i]['NIVEL_PRECIO'] =$key['NIVEL_PRECIO'];
+            $dta[$i]['desc_contado']     = number_format($descContado, 2);
+            $dta[$i]['desc_cancelacion'] = number_format($mapCancelacion[trim($key['CLIENTE'])] ?? 0, 2);
             $i++;
         }
         //echo json_encode($dta);
@@ -603,6 +609,8 @@ if (isset($_GET['category_id'])) {
         $dta[$i]['PLAN']         = 'N';
         $dta[$i]['vineta']       = '0.00';
         $dta[$i]['NIVEL_PRECIO'] = 'FARMACIA';
+        $dta[$i]['desc_contado']     = number_format($descContado, 2);
+        $dta[$i]['desc_cancelacion'] = '0.00';
 
     }
 
