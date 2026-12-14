@@ -644,13 +644,13 @@ if (isset($_GET['category_id'])) {
     $password = hash('sha256',$KeysSecret.$porciones[1]);
 
     // get data from user table
-    $sql_query = "SELECT username,Activo,Name,Telefono,email FROM tbl_admin WHERE username = ? AND password = ?";
+    $sql_query = "SELECT username,Activo,Name,Telefono,email,token_notification FROM tbl_admin WHERE username = ? AND password = ?";
     $stmt = $connect->stmt_init();
     if($stmt->prepare($sql_query)) {
         $stmt->bind_param('ss', $username, $password);
         $stmt->execute();
 
-        $stmt->bind_result($vUserName,$vActivo,$vName,$vTelefono,$vEmail);
+        $stmt->bind_result($vUserName,$vActivo,$vName,$vTelefono,$vEmail,$vToken);
         $stmt->store_result();
 
         $num = $stmt->num_rows;
@@ -664,7 +664,9 @@ if (isset($_GET['category_id'])) {
                         'FullName' => strtoupper($vName),
                         'Tele' => strtoupper($vTelefono),
                         'Correo' => strtoupper($vEmail),
-                        'success' => '1');
+                        'success' => '1',
+                        'token' => $vToken
+                    );
                 }else{
                     $set['result'][] = array('msg' => 'Account disabled', 'success' => '2');
                 }
