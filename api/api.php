@@ -350,7 +350,7 @@ if (isset($_GET['category_id'])) {
         exit();
     }
 
-    $num_pedido = $_GET['get_detalle_pedido'];
+    $num_pedido = mysqli_real_escape_string($connect, $_GET['get_detalle_pedido']);
 
     $i=0;
     $array = array();
@@ -370,11 +370,135 @@ if (isset($_GET['category_id'])) {
             $array[$i]['PEDIDO_ORDEN']      = $key['order_list'];
             $array[$i]['PEDIDO_FECHA']      = date('d/m/Y H:i', strtotime($key['created_at']));
             $array[$i]['PEDIDO_TOTAL']     = $key['order_total'];
+            // Para editar el pedido desde la app (campos nuevos; los de arriba no cambian)
+            $array[$i]['PEDIDO_RUTA']       = $key['name'];
+            $array[$i]['PEDIDO_STATUS']     = (string) $key['status'];
+            $array[$i]['PEDIDO_ESTADO']     = estadoPedido($key['status']);
+            $array[$i]['PEDIDO_COMMENT']    = $key['comment'];
+            $array[$i]['PEDIDO_LINEAS']     = lineasPedido($key['order_list']);
             $i++;
         }
     }
     @header('Content-Type: application/json; charset=utf-8');
     echo $val = str_replace('\\/', '/', json_encode($array));
+
+} else if (isset($_GET['get_ordenes']) || isset($_GET['get_ordenes_cliente'])) {
+    // Pedidos de la ruta (get_ordenes=RUTA) o de un cliente (get_ordenes_cliente=COD&ruta=RUTA),
+    // últimos 120 días, con el estado que les puso SAC.
+
+    if ( $_GET['APP_KEY'] !== $env['APP_KEY'] ) {
+        header('HTTP/1.1 401 Unauthorized');
+        echo json_encode(['error' => 'Unauthorized']);
+        exit();
+    }
+
+    $desde = date('Y-m-d', strtotime('-120 days'));
+    $where = ["created_at >= '".$desde."'"];
+
+    if (isset($_GET['get_ordenes'])) {
+        $where[] = "name = '".mysqli_real_escape_string($connect, $_GET['get_ordenes'])."'";
+    } else {
+        $cod = mysqli_real_escape_string($connect, trim($_GET['get_ordenes_cliente']));
+        // email guarda "COD - " (versiones viejas: solo "COD")
+        $where[] = "(email LIKE '".$cod." -%' OR TRIM(email) = '".$cod."')";
+        if (!empty($_GET['ruta'])) {
+            $where[] = "name = '".mysqli_real_escape_string($connect, $_GET['ruta'])."'";
+        }
+    }
+
+    $query = "SELECT code, email, phone, created_at, order_list, order_total, status, edited_at
+              FROM tbl_order WHERE ".implode(' AND ', $where)." ORDER BY id DESC LIMIT 1000";
+    $resouter = mysqli_query($connect, $query);
+
+    $array = array();
+    if ($resouter) {
+        while ($key = mysqli_fetch_assoc($resouter)) {
+            $array[] = [
+                'num_pedido'  => $key['code'],
+                'fecha'       => $key['created_at'],
+                'monto'       => montoPedido($key['order_total']),
+                'estado'      => estadoPedido($key['status']),
+                'status'      => (string) $key['status'],
+                'articulos'   => (string) count(lineasPedido($key['order_list'])),
+                'cliente'     => $key['phone'],
+                'cod_cliente' => trim(explode(' -', (string) $key['email'])[0]),
+                'editado'     => $key['edited_at'] ?? '',
+            ];
+        }
+    } else {
+        error_log("get_ordenes: " . mysqli_error($connect));
+    }
+
+    @header('Content-Type: application/json; charset=utf-8');
+    echo str_replace('\\/', '/', json_encode(['result' => $array]));
+
+} else if (isset($_GET['update_order'])) {
+    // Reemplaza artículos, total y comentario de un pedido SOLO si SAC aún no lo toma (status 0).
+    // La condición va en el mismo UPDATE: si SAC lo procesa a la vez, gana quien llegue primero.
+    // No toca updated_at: SAC lo usa como la hora en que se procesó el pedido.
+
+    @header('Content-Type: application/json; charset=utf-8');
+
+    if ( ($_POST['APP_KEY'] ?? $_GET['APP_KEY'] ?? '') !== $env['APP_KEY'] ) {
+        header('HTTP/1.1 401 Unauthorized');
+        echo json_encode(['success' => 0, 'error' => 'Unauthorized']);
+        exit();
+    }
+
+    $code        = trim($_POST['code'] ?? '');
+    $ruta        = trim($_POST['ruta'] ?? '');
+    $order_list  = $_POST['order_list'] ?? '';
+    $order_total = $_POST['order_total'] ?? '';
+    $comment     = $_POST['comment'] ?? '';
+
+    if ($code === '' || $ruta === '' || count(lineasPedido($order_list)) === 0) {
+        echo json_encode(['success' => 0, 'error' => 'datos', 'message' => 'El pedido debe tener al menos un artículo.']);
+        exit();
+    }
+
+    $ahora = (new DateTime('now', new DateTimeZone('America/Managua')))->format('Y-m-d H:i:s');
+
+    $stmt = mysqli_prepare($connect,
+        "UPDATE tbl_order SET order_list = ?, order_total = ?, comment = ?, edited_at = ?
+         WHERE code = ? AND name = ? AND status = '0'");
+    if (!$stmt) {
+        error_log("update_order: " . mysqli_error($connect));
+        echo json_encode(['success' => 0, 'error' => 'servidor', 'message' => 'No se pudo actualizar el pedido.']);
+        exit();
+    }
+    mysqli_stmt_bind_param($stmt, 'ssssss', $order_list, $order_total, $comment, $ahora, $code, $ruta);
+    mysqli_stmt_execute($stmt);
+    $filas = mysqli_stmt_affected_rows($stmt);
+    mysqli_stmt_close($stmt);
+
+    if ($filas > 0) {
+        echo json_encode(['success' => 1, 'status' => '0', 'estado' => 'Pendiente', 'editado' => $ahora]);
+        exit();
+    }
+
+    // No se actualizó: ¿no existe o SAC ya lo tomó?
+    $stmt = mysqli_prepare($connect, "SELECT status FROM tbl_order WHERE code = ? AND name = ? LIMIT 1");
+    mysqli_stmt_bind_param($stmt, 'ss', $code, $ruta);
+    mysqli_stmt_execute($stmt);
+    mysqli_stmt_bind_result($stmt, $status);
+    $existe = mysqli_stmt_fetch($stmt);
+    mysqli_stmt_close($stmt);
+
+    if (!$existe) {
+        echo json_encode(['success' => 0, 'error' => 'no_existe', 'message' => 'El pedido no existe en el servidor.']);
+    } else if ((string) $status === '0') {
+        // Reintento con los mismos datos en el mismo segundo: MySQL no cuenta filas sin cambios
+        echo json_encode(['success' => 1, 'status' => '0', 'estado' => 'Pendiente', 'editado' => $ahora]);
+    } else {
+        echo json_encode([
+            'success' => 0,
+            'error'   => 'bloqueado',
+            'status'  => (string) $status,
+            'estado'  => estadoPedido($status),
+            'message' => 'El pedido ya fue ' . strtolower(estadoPedido($status)) . ' por Atención al Cliente; no se puede modificar.',
+        ]);
+    }
+
 } else if (isset($_GET['get_category'])) {
     $query = "SELECT DISTINCT c.category_id, c.category_name, c.category_image, COUNT(DISTINCT p.product_id) as product_count FROM tbl_category c LEFT JOIN tbl_product p ON c.category_id = p.category_id GROUP BY c.category_id ORDER BY c.category_id DESC";
     $resouter = mysqli_query($connect, $query);

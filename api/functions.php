@@ -59,6 +59,43 @@ function esExcepcionDescuento($cod_cliente) {
     return $existe;
 }
 
+// ── Pedidos (tbl_order) ──────────────────────────────────────────────────────
+
+// status de tbl_order: 0 pendiente, 1 procesado, 2 cancelado (mismo orden que SAC).
+function estadoPedido($status) {
+    $estados = ['0' => 'Pendiente', '1' => 'Procesado', '2' => 'Cancelado'];
+    return $estados[(string) $status] ?? 'Pendiente';
+}
+
+// "1,234.56 NIO" / "1234.56" -> "1234.56"
+function montoPedido($texto) {
+    $limpio = preg_replace('/[^0-9.\-]/', '', str_replace(',', '', (string) $texto));
+    return number_format((float) $limpio, 2, '.', '');
+}
+
+// order_list como lo arma la app: "[cant;cod;nombre;bonif;subtotal C$],...\n[Subtotal …;IVA …;Total …]"
+// Devuelve solo las líneas de artículo; el bloque de totales se descarta.
+function lineasPedido($orderList) {
+    $lineas = [];
+    preg_match_all('/\[([^\[\]]*)\]/', (string) $orderList, $m);
+    foreach ($m[1] as $bloque) {
+        $campos = explode(';', $bloque);
+        if (count($campos) < 5 || stripos(trim($campos[0]), 'Subtotal') === 0) continue;
+        $cantidad = trim(array_shift($campos));
+        $articulo = trim(array_shift($campos));
+        $subtotal = trim(array_pop($campos));
+        $bonif    = trim(array_pop($campos));
+        $lineas[] = [
+            'cantidad'    => (int) $cantidad,
+            'articulo'    => $articulo,
+            'descripcion' => trim(implode(';', $campos)),   // el nombre podría traer ';'
+            'bonificado'  => $bonif,
+            'subtotal'    => montoPedido($subtotal),
+        ];
+    }
+    return $lineas;
+}
+
 function dd(...$args) {
     foreach ($args as $var) {
         var_dump($var);
