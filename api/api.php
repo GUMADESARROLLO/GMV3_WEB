@@ -701,46 +701,62 @@ if (isset($_GET['category_id'])) {
     echo $val = str_replace('\\/', '/', json_encode($dta));
 }else if (isset($_GET['get_detalle_factura'])){
     $sqlsrv = new Sqlsrv();
+
     $dta = array(); $i=0;
-    $query = $sqlsrv->fetchArray("SELECT * FROM GMV_FACTURA_DETALLE_HISTORICO WHERE FACTURA='".$_GET['get_detalle_factura']."' ORDER BY ARTICULO", SQLSRV_FETCH_ASSOC);
+
+    // Escapa comillas simples para evitar inyección SQL en SQL Server
+    $factura = str_replace("'", "''", $_GET['get_detalle_factura']);
+
+    $query = $sqlsrv->fetchArray("SELECT ARTICULO, OBSERVACIONES, DESCRIPCION, CANTIDAD, VENTA FROM GMV_FACTURA_DETALLE_HISTORICO WHERE FACTURA='".$factura."' ORDER BY ARTICULO", SQLSRV_FETCH_ASSOC);
+
     if (count($query)>0) {
-        foreach ($query as $key) {
+        // Una sola consulta a MySQL para las imágenes de todos los artículos
+        $imagenes = array();
+        $skus = array_unique(array_column($query, 'ARTICULO'));
+        $in = implode(",", array_map(function ($sku) use ($connect) {
+            return "'".mysqli_real_escape_string($connect, $sku)."'";
+        }, $skus));
 
-
-        $set_img ="SinImagen.png";
-        $set_des = "";
-
-        $query = "SELECT p.product_image,p.product_description FROM tbl_product p WHERE p.product_sku= '".$key["ARTICULO"]."'";
-        $resouter = mysqli_query($connect, $query);
-        $total_records = mysqli_num_rows($resouter);
-        if($total_records >= 1) {
-            $link = mysqli_fetch_array($resouter, MYSQLI_ASSOC);
-            $set_img = $link['product_image'];            
+        $resouter = mysqli_query($connect, "SELECT product_sku, product_image FROM tbl_product WHERE product_sku IN (".$in.")");
+        while ($link = mysqli_fetch_assoc($resouter)) {
+            if (!isset($imagenes[$link['product_sku']])) {
+                $imagenes[$link['product_sku']] = $link['product_image'];
+            }
         }
 
+        foreach ($query as $key) {
+            $dta[$i] = [
+                'ARTICULO'          => $key['ARTICULO'],
+                'OBSERVACIONES'     => $key['OBSERVACIONES'],
+                'DESCRIPCION'       => strtoupper($key['DESCRIPCION']),
+                'CANTIDAD'          => number_format($key['CANTIDAD'],2),
+                'IMAGEN'            => $imagenes[$key['ARTICULO']] ?? "SinImagen.png",
+                'VENTA'             => $key['VENTA'],
+            ];
 
-            $dta[$i]['ARTICULO']        = $key['ARTICULO'];
-            $dta[$i]['OBSERVACIONES']        = $key['OBSERVACIONES'];
-            $dta[$i]['DESCRIPCION']     = strtoupper($key['DESCRIPCION']);;
-            $dta[$i]['CANTIDAD']        = number_format($key['CANTIDAD'],2);
-            $dta[$i]['IMAGEN']          = $set_img;
-            $dta[$i]['VENTA']           = $key['VENTA'];
             $i++;
         }
 
     }else{
-        $dta[$i]['ARTICULO']        = "N/D";
-        $dta[$i]['DESCRIPCION']     = "N/D";
-        $dta[$i]['OBSERVACIONES']        = "";
-        $dta[$i]['IMAGEN']          = "SinImagen.png";
-        $dta[$i]['CANTIDAD']        = number_format(0.00,2);
-        $dta[$i]['VENTA']           = number_format(0.00,2);
+        $dta[$i] = [
+            'ARTICULO'          => "N/D",
+            'DESCRIPCION'       => "N/D",
+            'OBSERVACIONES'     => "",
+            'IMAGEN'            => "SinImagen.png",
+            'CANTIDAD'          => number_format(0.00,2),
+            'VENTA'             => number_format(0.00,2),
+        ];
     }
 
     $sqlsrv->close();
 
+    $respuesta = [
+        'DESC_EXCEPCION' => false,
+        'DETALLES'       => $dta,
+    ];
+
     header('Content-Type: application/json; charset=utf-8');
-    echo $val = str_replace('\\/', '/', json_encode($dta));
+    echo $val = str_replace('\\/', '/', json_encode($respuesta));
 }else if (isset($_GET['last_3m'])){
     $sqlsrv = new Sqlsrv();
     $dta = array(); $i=0;
