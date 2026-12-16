@@ -707,7 +707,7 @@ if (isset($_GET['category_id'])) {
     // Escapa comillas simples para evitar inyección SQL en SQL Server
     $factura = str_replace("'", "''", $_GET['get_detalle_factura']);
 
-    $query = $sqlsrv->fetchArray("SELECT ARTICULO, OBSERVACIONES, DESCRIPCION, CANTIDAD, VENTA FROM GMV_FACTURA_DETALLE_HISTORICO WHERE FACTURA='".$factura."' ORDER BY ARTICULO", SQLSRV_FETCH_ASSOC);
+    $query = $sqlsrv->fetchArray("SELECT CLIENTE, ARTICULO, OBSERVACIONES, DESCRIPCION, CANTIDAD, VENTA FROM GMV_FACTURA_DETALLE_HISTORICO WHERE FACTURA='".$factura."' ORDER BY ARTICULO", SQLSRV_FETCH_ASSOC);
 
     if (count($query)>0) {
         // Una sola consulta a MySQL para las imágenes de todos los artículos
@@ -748,10 +748,14 @@ if (isset($_GET['category_id'])) {
         ];
     }
 
+    // Cliente en lista de excepciones: aplica descuento de cancelación aunque la factura esté vencida
+    $COD_CLIENTE = trim($query[0]['CLIENTE']);
+    $descExcepcion = count($query) > 0 ? esExcepcionDescuento($COD_CLIENTE) : false;
+
     $sqlsrv->close();
 
     $respuesta = [
-        'DESC_EXCEPCION' => false,
+        'DESC_EXCEPCION' => $descExcepcion,
         'DETALLES'       => $dta,
     ];
 

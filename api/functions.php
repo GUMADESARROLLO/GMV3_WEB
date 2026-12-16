@@ -38,6 +38,27 @@ function getDescuentos($connect_gumanet) {
     return [$descContado, $mapCancelacion];
 }
 
+// true si el cliente está en db_gumanet.descuentos_excepciones: aunque tenga
+// facturas vencidas, se le aplica igual el descuento por cancelación.
+function esExcepcionDescuento($cod_cliente) {
+    global $connect_comentario;
+
+    if ($cod_cliente === null || $cod_cliente === '') return false;
+
+    $stmt = mysqli_prepare($connect_comentario, "SELECT 1 FROM descuentos_excepciones WHERE cod_cliente = ? LIMIT 1");
+    if (!$stmt) {
+        error_log("esExcepcionDescuento: " . mysqli_error($connect_comentario));
+        return false;
+    }
+    mysqli_stmt_bind_param($stmt, 's', $cod_cliente);
+    mysqli_stmt_execute($stmt);
+    mysqli_stmt_store_result($stmt);
+    $existe = mysqli_stmt_num_rows($stmt) > 0;
+    mysqli_stmt_close($stmt);
+
+    return $existe;
+}
+
 function dd(...$args) {
     foreach ($args as $var) {
         var_dump($var);
