@@ -77,6 +77,8 @@ if (isset($_GET['category_id'])) {
 
     $NUM_RUTA = $_GET['get_recent'];
 
+    $Ver_vencimientos = false;
+
     $inforGrupo  = getGrupoRuta($connect, $NUM_RUTA);
     $CODIGO_RUTA = $inforGrupo['RUTA'] ?? null;
     $ListaGrupo  = $inforGrupo['GRUPO'] ?? null;
@@ -129,6 +131,7 @@ if (isset($_GET['category_id'])) {
             'precio'       => $columnaPrecio ? $fila[$columnaPrecio] : ($esVU ? 1 : $fila['PRECIO_IVA']),
             'existencia'   => $esVU ? 999 : $fila['EXISTENCIA'],
             'imagen'       => $imagenes[$CODIGO_ARTICULO] ?? "SinImagen.png",
+            'Vencimiento' => $Ver_vencimientos,
             'descripcion'  => htmlVencimiento(isset($vencimientos[$CODIGO_ARTICULO]) ? $vencimientos[$CODIGO_ARTICULO]->format('d/m/Y') : "N/D"),
             'bonificado'   => $fila["REGLAS"],
             'ruta'         => $RutaAsignada,
