@@ -133,6 +133,16 @@ function mapPrimero(array $filas, $clave, $valor) {
     return $map;
 }
 
+// Días de hoy a la fecha de vencimiento (negativo = ya venció, null = sin fecha).
+// "Hoy" es el de Nicaragua: con la zona del servidor (UTC) cambiaría de día a las 6 p. m.
+function diasParaVencer($fecha) {
+    if (!$fecha instanceof DateTimeInterface) return null;
+    $utc = new DateTimeZone('UTC');
+    $hoy = new DateTime('now', new DateTimeZone('America/Managua'));
+    return (int) (new DateTime($hoy->format('Y-m-d'), $utc))
+        ->diff(new DateTime($fecha->format('Y-m-d'), $utc))->format('%r%a');
+}
+
 // HTML que la app muestra como descripción del producto con la fecha de vencimiento.
 function htmlVencimiento($fecha) {
     return '
@@ -189,6 +199,7 @@ function armarProducto(array $fila, array $d) {
         'ListaPrecio'           => $d['lista_precio'],
         'ListaGrupo'            => $d['lista_grupo'],
         'Vencimiento'           => $d['Vencimiento'] ?? false,
+        'Dias_vencimiento'      => $d['dias_vencimiento'] ?? null,
     );
 }
 
