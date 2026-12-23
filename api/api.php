@@ -11,9 +11,6 @@ include_once ('../api/functions.php');
 
 $connect->set_charset('utf8');
 
-// Rutas sin vendedor en grupo B que muestran todo lo que tiene existencia (get_recent)
-const RUTAS_TODA_EXISTENCIA = ['F19', 'F20', 'F05', 'F06', 'F14', 'F02', 'F22', 'F04'];
-
 @$connect_comentario->set_charset('utf8');
 
 $sql_query      = "SELECT * FROM tbl_admin ORDER BY id DESC LIMIT 1";
@@ -78,43 +75,30 @@ if (isset($_GET['category_id'])) {
 
     $sqlsrv = new Sqlsrv();
 
-    // La app sigue mandando 'Cliente', pero el catálogo ya no se personaliza por cliente
     $NUM_RUTA = $_GET['get_recent'];
 
-    // La ruta que llega (p. ej. F2805) se resuelve a la ruta principal (F05) y su grupo (A/B)
     $inforGrupo  = getGrupoRuta($connect, $NUM_RUTA);
     $CODIGO_RUTA = $inforGrupo['RUTA'] ?? null;
     $ListaGrupo  = $inforGrupo['GRUPO'] ?? null;
 
     $rutaSql = str_replace("'", "''", (string) $CODIGO_RUTA);
 
-    // Grupo A: solo artículos del grupo A
     $isWhere = ($ListaGrupo === "A") ? " AND GRUPOS = 'A' " : "";
 
-    // LA TABLA ES ALIMENTADA CON EL PROCEDURE sp_gmv_masterArticulos
     $MASTER_ARTICULOS = $sqlsrv->fetchArray("SELECT ARTICULO,GRUPOS FROM PRODUCCION.dbo.tbl_gmv_master_articulos WHERE VENDEDOR = '".$rutaSql."'" . $isWhere, SQLSRV_FETCH_ASSOC);
     $gruposArticulo   = mapPrimero($MASTER_ARTICULOS, 'ARTICULO', 'GRUPOS');
-    // OJO: el código anterior, para artículos que no están en el maestro, tomaba el grupo
-    // del PRIMER artículo del maestro (array_search devolvía false -> índice 0). Se conserva
-    // para no cambiar lo que recibe la app; lo correcto sería "N/D".
     $grupoSinMaestro  = $MASTER_ARTICULOS[0]['GRUPOS'] ?? "N/D";
 
-    // Qué artículos se listan según la ruta
-    if (in_array($CODIGO_RUTA, RUTAS_TODA_EXISTENCIA)) {
-        // RUTAS QUE ESTAN SIN VENDEDOR EN GRUPO B PERO REQUIEREN MOSTRAR TODOS LOS PRODUCTOS CON EXISTENCIA PARA NO BLOQUEAR LA APP
-        $sql = "SELECT * FROM GMV_mstr_articulos WHERE EXISTENCIA > 1 AND NOT ARTICULO LIKE 'VU%' AND ARTICULO LIKE '1%' ORDER BY CALIFICATIVO,DESCRIPCION ASC";
-    } else if ($CODIGO_RUTA == 'F18') {
+    if ($CODIGO_RUTA == 'F18') {
         $sql = "SELECT * FROM GMV_mstr_articulos WHERE ARTICULO IN (SELECT * FROM DESARROLLO.dbo.tbl_gmv_articulos_f18) ORDER BY DESCRIPCION ASC";
     } else if (count($gruposArticulo) > 0) {
-        $View = in_array($CODIGO_RUTA, ['F02', 'F2802']) ? "view_gmv_articulos_insti" : "GMV_mstr_articulos";
         $articulos_str = implode(",", array_map(function ($a) { return "'".str_replace("'", "''", $a)."'"; }, array_keys($gruposArticulo)));
-        $sql = "SELECT * FROM $View WHERE ARTICULO IN ($articulos_str) ORDER BY DESCRIPCION ASC";
+        $sql = "SELECT * FROM GMV_mstr_articulos WHERE ARTICULO IN ($articulos_str) ORDER BY DESCRIPCION ASC";
     } else {
-        $sql = null;   // la ruta no tiene artículos asignados
+        $sql = null;
     }
     $query = $sql ? $sqlsrv->fetchArray($sql, SQLSRV_FETCH_ASSOC) : [];
 
-    // Nivel de precio: depende solo de la ruta, se resuelve una vez
     $columnaPrecio = null;
     $ListaPrecio   = "Nv. Prec. Farmacia";
     $RutaAsignada  = $NUM_RUTA;
@@ -132,7 +116,6 @@ if (isset($_GET['category_id'])) {
         $RutaAsignada  = "F22 - CADENAS";
     }
 
-    //EXTRAER EL VENCIMIENTO DE LOS PRODUCTOS CON EXISTENCIA
     $vencimientos = mapPrimero($sqlsrv->fetchArray("SELECT ARTICULO,FECHA_VENCIMIENTO FROM PRODUCCION.dbo.gmv_lotes_vecimientos", SQLSRV_FETCH_ASSOC), 'ARTICULO', 'FECHA_VENCIMIENTO');
     $imagenes     = mapImagenes($connect);
 
@@ -149,7 +132,7 @@ if (isset($_GET['category_id'])) {
             'descripcion'  => htmlVencimiento(isset($vencimientos[$CODIGO_ARTICULO]) ? $vencimientos[$CODIGO_ARTICULO]->format('d/m/Y') : "N/D"),
             'bonificado'   => $fila["REGLAS"],
             'ruta'         => $RutaAsignada,
-            'unlock'       => true,     // sin bloqueo por cliente
+            'unlock'       => true,
             'lista_precio' => $ListaPrecio,
             'lista_grupo'  => $GrupArticulo,
         ]);
