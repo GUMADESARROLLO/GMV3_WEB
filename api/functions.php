@@ -188,6 +188,7 @@ function armarProducto(array $fila, array $d) {
         'isUnLock'              => $d['unlock'],
         'ListaPrecio'           => $d['lista_precio'],
         'ListaGrupo'            => $d['lista_grupo'],
+        'Vencimiento'           => $d['Vencimiento'] ?? false,
     );
 }
 
