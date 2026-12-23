@@ -133,6 +133,7 @@ if (isset($_GET['category_id'])) {
             'imagen'       => $imagenes[$CODIGO_ARTICULO] ?? "SinImagen.png",
             'Vencimiento' => $Ver_vencimientos,
             'dias_vencimiento' => diasParaVencer($vencimientos[$CODIGO_ARTICULO] ?? null),
+            'texto_vencimiento' => textoVencimiento($vencimientos[$CODIGO_ARTICULO] ?? null),
             'descripcion'  => htmlVencimiento(isset($vencimientos[$CODIGO_ARTICULO]) ? $vencimientos[$CODIGO_ARTICULO]->format('d/m/Y') : "N/D"),
             'bonificado'   => $fila["REGLAS"],
             'ruta'         => $RutaAsignada,

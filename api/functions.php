@@ -143,6 +143,20 @@ function diasParaVencer($fecha) {
         ->diff(new DateTime($fecha->format('Y-m-d'), $utc))->format('%r%a');
 }
 
+// Texto listo para mostrar: "Venc. 03/2028 · 423 días · 14.1 meses" (meses de 30 días).
+// Vacío si el artículo no tiene fecha.
+function textoVencimiento($fecha) {
+    $dias = diasParaVencer($fecha);
+    if ($dias === null) return '';
+    $mes = $fecha->format('m/Y');
+    if ($dias === 0) return "Venc. $mes · hoy";
+    $n     = abs($dias);
+    $meses = round($n / 30, 1);
+    $texto = number_format($n) . ($n === 1 ? ' día' : ' días');
+    if ($n >= 30) $texto .= " · $meses " . ($meses == 1 ? 'mes' : 'meses');
+    return $dias > 0 ? "Venc. $mes · $texto" : "Venció $mes · hace $texto";
+}
+
 // HTML que la app muestra como descripción del producto con la fecha de vencimiento.
 function htmlVencimiento($fecha) {
     return '
@@ -200,6 +214,7 @@ function armarProducto(array $fila, array $d) {
         'ListaGrupo'            => $d['lista_grupo'],
         'Vencimiento'           => $d['Vencimiento'] ?? false,
         'Dias_vencimiento'      => $d['dias_vencimiento'] ?? null,
+        'Texto_vencimiento'     => $d['texto_vencimiento'] ?? '',
     );
 }
 
