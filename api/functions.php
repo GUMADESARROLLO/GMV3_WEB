@@ -96,6 +96,106 @@ function lineasPedido($orderList) {
     return $lineas;
 }
 
+// ── Catálogo de artículos (get_recent / get_detalle_otc) ───────────────────
+
+// Corta la petición con 401 si el APP_KEY no coincide con el del .env.
+function validarAppKey($env) {
+    if (($_GET['APP_KEY'] ?? null) !== $env['APP_KEY']) {
+        header('HTTP/1.1 401 Unauthorized');
+        echo json_encode(['error' => 'Unauthorized']);
+        exit();
+    }
+}
+
+// Fila de tbl_grupos_proyectos del vendedor (RUTA, GRUPO, ...) o null.
+function getGrupoRuta($connect, $vendedor) {
+    $vendedor = mysqli_real_escape_string($connect, (string) $vendedor);
+    $res = mysqli_query($connect, "SELECT * FROM tbl_grupos_proyectos g WHERE g.VENDEDOR = '".$vendedor."' ");
+    return $res ? mysqli_fetch_array($res, MYSQLI_ASSOC) : null;
+}
+
+// [sku => imagen] de tbl_product (si un sku se repite, gana el primero).
+function mapImagenes($connect) {
+    $map = [];
+    $res = mysqli_query($connect, "SELECT product_sku,product_image FROM tbl_product");
+    while ($res && $row = mysqli_fetch_assoc($res)) {
+        if (!isset($map[$row['product_sku']])) $map[$row['product_sku']] = $row['product_image'];
+    }
+    return $map;
+}
+
+// [clave => valor] a partir de filas; si la clave se repite, gana la primera (igual que array_search).
+function mapPrimero(array $filas, $clave, $valor) {
+    $map = [];
+    foreach ($filas as $f) {
+        if (!isset($map[$f[$clave]])) $map[$f[$clave]] = $f[$valor];
+    }
+    return $map;
+}
+
+// HTML que la app muestra como descripción del producto con la fecha de vencimiento.
+function htmlVencimiento($fecha) {
+    return '
+                <!DOCTYPE html>
+                    <html>
+                    <head>
+                        <style type="text/css">
+                        .alert-box {
+                            color:#555;
+                            border-radius:10px;
+                            font-family:Tahoma,Geneva,Arial,sans-serif;font-size:18px;
+                            padding:10px 36px;
+                            margin:10px;
+                        }
+                        .alert-box span {
+                            font-weight:bold;
+                            text-transform:uppercase;
+                        }
+                        .error {
+                            border:3px solid #f5aca6;
+                        }
+                        </style>
+                    </head>
+                    <body>
+                        <div class="alert-box error">Fecha de Venc.: '.$fecha.'</div>
+                    </body>
+                </html>';
+}
+
+// Producto con la estructura que espera la app. $fila es la fila de la vista de artículos
+// (ARTICULO, DESCRIPCION, UNIDAD_MEDIDA, CALIFICATIVO, LABORATORIO); $d trae lo que varía.
+function armarProducto(array $fila, array $d) {
+    return array(
+        'product_id'            => $fila['ARTICULO'],
+        'product_name'          => strtoupper($fila['DESCRIPCION']),
+        'category_id'           => "20",
+        'category_name'         => "Medicina",
+        'product_price'         => number_format((float) $d['precio'],2,'.',''),
+        'product_status'        => "Available",
+        'product_image'         => $d['imagen'],
+        'product_description'   => $d['descripcion'],
+        'product_quantity'      => str_replace(',', '', number_format((float) $d['existencia'],2)),
+        'currency_id'           => "105",
+        'tax'                   => "0",
+        'currency_code'         => "NIO",
+        'currency_name'         => "Nicaraguan cordoba oro",
+        'product_bonificado'    => $d['bonificado'],
+        'product_lotes'         => "  :0:N/D",
+        'product_und'           => $fila['UNIDAD_MEDIDA'],
+        'CALIFICATIVO'          => $fila['CALIFICATIVO'],
+        'ISPROMO'               => "N:C$ 00.00:" . $d['ruta'],
+        'LAB'                   => $fila['LABORATORIO'],
+        'isUnLock'              => $d['unlock'],
+        'ListaPrecio'           => $d['lista_precio'],
+        'ListaGrupo'            => $d['lista_grupo'],
+    );
+}
+
+function responderJson($data) {
+    header('Content-Type: application/json; charset=utf-8');
+    echo str_replace('\\/', '/', json_encode($data));
+}
+
 function dd(...$args) {
     foreach ($args as $var) {
         var_dump($var);

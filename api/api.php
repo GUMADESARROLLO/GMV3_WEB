@@ -11,6 +11,9 @@ include_once ('../api/functions.php');
 
 $connect->set_charset('utf8');
 
+// Rutas sin vendedor en grupo B que muestran todo lo que tiene existencia (get_recent)
+const RUTAS_TODA_EXISTENCIA = ['F19', 'F20', 'F05', 'F06', 'F14', 'F02', 'F22', 'F04'];
+
 @$connect_comentario->set_charset('utf8');
 
 $sql_query      = "SELECT * FROM tbl_admin ORDER BY id DESC LIMIT 1";
@@ -37,311 +40,123 @@ if (isset($_GET['category_id'])) {
 
 }else if (isset($_GET['get_detalle_otc']))  {
 
-    if ( $_GET['APP_KEY'] !== $env['APP_KEY'] ) {
-        header('HTTP/1.1 401 Unauthorized');
-        echo json_encode(['error' => 'Unauthorized']);
-        exit();
-    }
-    $CODIGO_RUTA    = $_GET['get_detalle_otc'];
+    validarAppKey($env);
+
+    $CODIGO_RUTA = $_GET['get_detalle_otc'];
     $sqlsrv = new Sqlsrv();
 
-    $qOTC = $sqlsrv->fetchArray("SELECT ARTICULO,CANT_DISPONIBLE FROM iweb_bodegas WHERE BODEGA = '".$CODIGO_RUTA."' ", SQLSRV_FETCH_ASSOC);
-    $SKU_OTC = array();
-    $OTC_exist = array();
-    foreach ($qOTC as $fila) {
-        //if ($fila['CANT_DISPONIBLE'] > 0) {
-            $SKU_OTC[] = $fila['ARTICULO'];
-            $OTC_exist[] = array(
-                'ARTICULO' => $fila['ARTICULO'],
-                'CANT_DISPONIBLE' => $fila['CANT_DISPONIBLE']
-            );
-        //}
-    }
+    $bodega = str_replace("'", "''", $CODIGO_RUTA);
+    $qOTC   = $sqlsrv->fetchArray("SELECT ARTICULO,CANT_DISPONIBLE FROM iweb_bodegas WHERE BODEGA = '".$bodega."' ", SQLSRV_FETCH_ASSOC);
 
-    $query = $sqlsrv->fetchArray("SELECT * FROM GMV_mstr_articulos WHERE  ARTICULO in ('".implode("','", $SKU_OTC )."') ORDER BY CALIFICATIVO,DESCRIPCION ASC", SQLSRV_FETCH_ASSOC);
-    $rImagenes = mysqli_fetch_all(mysqli_query($connect, "SELECT product_sku,product_image FROM tbl_product"), MYSQLI_ASSOC);
+    $existencias = mapPrimero($qOTC, 'ARTICULO', 'CANT_DISPONIBLE');
+    $skus = implode("','", array_map(function ($sku) { return str_replace("'", "''", $sku); }, array_column($qOTC, 'ARTICULO')));
 
-    $i = 0;
-    
-    $json           = array();
-    $set_img        = "SinImagen.png";
-    $isPromo        = "N";
-    $val_vineta     = "C$ 00.00";
-    $RutaAsignada   = $CODIGO_RUTA . "- OTCS";
-    $UnLock         = true;
-    $ListaPrecio     = "Nv. Prec. OTC";
+    $query    = $sqlsrv->fetchArray("SELECT * FROM GMV_mstr_articulos WHERE  ARTICULO in ('".$skus."') ORDER BY CALIFICATIVO,DESCRIPCION ASC", SQLSRV_FETCH_ASSOC);
+    $imagenes = mapImagenes($connect);
 
+    $json = array();
     foreach ($query as $fila) {
-        $CODIGO_ARTICULO = $fila["ARTICULO"];
-
-        $key = array_search($CODIGO_ARTICULO, array_column($rImagenes, 'product_sku'));
-        $set_img = ($key === false) ? "SinImagen.png" : $rImagenes[$key]['product_image']; 
-
-        $k_OTC = array_search($CODIGO_ARTICULO, array_column($OTC_exist, 'ARTICULO'));
-        $cant_disponible = ($k_OTC === false) ? 0 : $OTC_exist[$k_OTC]['CANT_DISPONIBLE'] ;
-
-        $Precio_Articulo = 10;
-        
-
-
-        $json[$i] = array(
-            'product_id'            => $CODIGO_ARTICULO ,
-            'product_name'          => strtoupper($fila['DESCRIPCION']),
-            'category_id'           => "20",
-            'category_name'         => "Medicina",
-            'product_price'         => number_format($Precio_Articulo,2,'.',''),
-            'product_status'        => "Available",
-            'product_image'         => $set_img,
-            'product_description'   => "N/D",
-            'product_quantity'      => str_replace(',', '', number_format($cant_disponible,2)),
-            'currency_id'           => "105",
-            'tax'                   => "0",
-            'currency_code'         => "NIO",
-            'currency_name'         => "Nicaraguan cordoba oro",
-            'product_bonificado'    => "0",
-            'product_lotes'         => "  :0:N/D",
-            'product_und'           => $fila["UNIDAD_MEDIDA"],
-            'CALIFICATIVO'          => $fila["CALIFICATIVO"],
-            'ISPROMO'               => $isPromo. ":" . $val_vineta . ":" . $RutaAsignada,
-            'LAB'                   => $fila["LABORATORIO"],
-            'isUnLock'              => $UnLock,
-            'ListaPrecio'           => $ListaPrecio,
-            'ListaGrupo'            => "A",
-        );
-        $i++;
+        $json[] = armarProducto($fila, [
+            'precio'       => 10,
+            'existencia'   => $existencias[$fila['ARTICULO']] ?? 0,
+            'imagen'       => $imagenes[$fila['ARTICULO']] ?? "SinImagen.png",
+            'descripcion'  => "N/D",
+            'bonificado'   => "0",
+            'ruta'         => $CODIGO_RUTA . "- OTCS",
+            'unlock'       => true,
+            'lista_precio' => "Nv. Prec. OTC",
+            'lista_grupo'  => "A",
+        ]);
     }
 
-    header('Content-Type: application/json; charset=utf-8');
-    echo $val = str_replace('\\/', '/', json_encode($json));
     $sqlsrv->close();
-    
+    responderJson($json);
+
 } else if (isset($_GET['get_recent'])) {
 
-    if ( $_GET['APP_KEY'] !== $env['APP_KEY'] ) {
-        header('HTTP/1.1 401 Unauthorized');
-        echo json_encode(['error' => 'Unauthorized']);
-        exit();
-    }
+    validarAppKey($env);
 
     $sqlsrv = new Sqlsrv();
 
-    $CODIGO_RUTA = $_GET['get_recent'];
-    $cliente     = ($_GET['Cliente'] != 'ND') ? $_GET['Cliente'] : 'ND';
-    $NUM_RUTA    = $CODIGO_RUTA;
+    // La app sigue mandando 'Cliente', pero el catálogo ya no se personaliza por cliente
+    $NUM_RUTA = $_GET['get_recent'];
 
-    $json           = array();
-    $Lotes          = "  :0:N/D";
-    $i              = 0;
-    $Img_array      = array();
-    $count_imgs     = 0;
-    $val_viñeta     = "C$ 00.00";
-    $isPromo        = "N";
-    $set_img        = "SinImagen.png";
-    $set_des        = "";
-    $articulos_sql  = []; 
-    $Arti_Clientes  = [];
-    $count_clientes = 0;
-    $UnLock         = true;
-    $isWhere        = "";
+    // La ruta que llega (p. ej. F2805) se resuelve a la ruta principal (F05) y su grupo (A/B)
+    $inforGrupo  = getGrupoRuta($connect, $NUM_RUTA);
+    $CODIGO_RUTA = $inforGrupo['RUTA'] ?? null;
+    $ListaGrupo  = $inforGrupo['GRUPO'] ?? null;
 
-    $ListaPrecio     = "Nv. Prec. Farmacia";
+    $rutaSql = str_replace("'", "''", (string) $CODIGO_RUTA);
 
-    //mysqli_query($connect_comentario, "SET SESSION group_concat_max_len = 10000");   
-    $queryGrupo = "SELECT * FROM tbl_grupos_proyectos g WHERE g.VENDEDOR = '".$CODIGO_RUTA."' ";
-    $resulGrupo = mysqli_query($connect, $queryGrupo);
-    $inforGrupo = mysqli_fetch_array($resulGrupo, MYSQLI_ASSOC);    
-    $VendeGrupo = $inforGrupo['RUTA'];
-    $ListaGrupo = $inforGrupo['GRUPO'];
-    $CODIGO_RUTA = $VendeGrupo;
-
-
-    
-    //TIENE QUE EXCLUIR QUE FUERON DE ESENCIAL PERO EXPANSION LO FACTURO
-
-    if ($ListaGrupo === "A") { 
-
-        $isWhere = " AND GRUPOS = 'A' ";
-
-        if ($cliente != 'ND') {
-            $isWhere .= " AND ARTICULO NOT IN (SELECT ARTICULO FROM PRODUCCION.dbo.tbl_gmv_umk_excepciones WHERE ESENCIAL = '$VendeGrupo' AND CLIENTE = '$cliente') ";
-        }
-
-    }
-    //$isWhere = ($ListaGrupo === "A") ? " AND GRUPOS = 'A' " : "" ;
-
+    // Grupo A: solo artículos del grupo A
+    $isWhere = ($ListaGrupo === "A") ? " AND GRUPOS = 'A' " : "";
 
     // LA TABLA ES ALIMENTADA CON EL PROCEDURE sp_gmv_masterArticulos
-    $qListArticulos = "SELECT ARTICULO,CLIENTES_FACT,GRUPOS FROM PRODUCCION.dbo.tbl_gmv_master_articulos WHERE VENDEDOR = '".$VendeGrupo."'" . $isWhere ;
-    $MASTER_ARTICULOS = $sqlsrv->fetchArray($qListArticulos, SQLSRV_FETCH_ASSOC);    
+    $MASTER_ARTICULOS = $sqlsrv->fetchArray("SELECT ARTICULO,GRUPOS FROM PRODUCCION.dbo.tbl_gmv_master_articulos WHERE VENDEDOR = '".$rutaSql."'" . $isWhere, SQLSRV_FETCH_ASSOC);
+    $gruposArticulo   = mapPrimero($MASTER_ARTICULOS, 'ARTICULO', 'GRUPOS');
+    // OJO: el código anterior, para artículos que no están en el maestro, tomaba el grupo
+    // del PRIMER artículo del maestro (array_search devolvía false -> índice 0). Se conserva
+    // para no cambiar lo que recibe la app; lo correcto sería "N/D".
+    $grupoSinMaestro  = $MASTER_ARTICULOS[0]['GRUPOS'] ?? "N/D";
+
+    // Qué artículos se listan según la ruta
+    if (in_array($CODIGO_RUTA, RUTAS_TODA_EXISTENCIA)) {
+        // RUTAS QUE ESTAN SIN VENDEDOR EN GRUPO B PERO REQUIEREN MOSTRAR TODOS LOS PRODUCTOS CON EXISTENCIA PARA NO BLOQUEAR LA APP
+        $sql = "SELECT * FROM GMV_mstr_articulos WHERE EXISTENCIA > 1 AND NOT ARTICULO LIKE 'VU%' AND ARTICULO LIKE '1%' ORDER BY CALIFICATIVO,DESCRIPCION ASC";
+    } else if ($CODIGO_RUTA == 'F18') {
+        $sql = "SELECT * FROM GMV_mstr_articulos WHERE ARTICULO IN (SELECT * FROM DESARROLLO.dbo.tbl_gmv_articulos_f18) ORDER BY DESCRIPCION ASC";
+    } else if (count($gruposArticulo) > 0) {
+        $View = in_array($CODIGO_RUTA, ['F02', 'F2802']) ? "view_gmv_articulos_insti" : "GMV_mstr_articulos";
+        $articulos_str = implode(",", array_map(function ($a) { return "'".str_replace("'", "''", $a)."'"; }, array_keys($gruposArticulo)));
+        $sql = "SELECT * FROM $View WHERE ARTICULO IN ($articulos_str) ORDER BY DESCRIPCION ASC";
+    } else {
+        $sql = null;   // la ruta no tiene artículos asignados
+    }
+    $query = $sql ? $sqlsrv->fetchArray($sql, SQLSRV_FETCH_ASSOC) : [];
+
+    // Nivel de precio: depende solo de la ruta, se resuelve una vez
+    $columnaPrecio = null;
+    $ListaPrecio   = "Nv. Prec. Farmacia";
+    $RutaAsignada  = $NUM_RUTA;
+    if (in_array($CODIGO_RUTA, ['F18', 'F04', 'F2804'])) {
+        $columnaPrecio = 'PRECIO_MAYORISTA';
+        $ListaPrecio   = "Nv. Prec. Mayorista";
+    }
+    if (in_array($CODIGO_RUTA, ['F02', 'F2802'])) {
+        $columnaPrecio = 'PRECIO_INSTI';
+        $ListaPrecio   = "Nv. Prec. Institucional";
+    }
+    if (in_array($CODIGO_RUTA, ['F22', 'F2822'])) {
+        $columnaPrecio = 'CADENAS_FARMACIAS';
+        $ListaPrecio   = "Nv. Prec. Cadenas Farmacias";
+        $RutaAsignada  = "F22 - CADENAS";
+    }
 
     //EXTRAER EL VENCIMIENTO DE LOS PRODUCTOS CON EXISTENCIA
-    $LotesVencimiento = $sqlsrv->fetchArray("SELECT ARTICULO,FECHA_VENCIMIENTO FROM PRODUCCION.dbo.gmv_lotes_vecimientos", SQLSRV_FETCH_ASSOC);
+    $vencimientos = mapPrimero($sqlsrv->fetchArray("SELECT ARTICULO,FECHA_VENCIMIENTO FROM PRODUCCION.dbo.gmv_lotes_vecimientos", SQLSRV_FETCH_ASSOC), 'ARTICULO', 'FECHA_VENCIMIENTO');
+    $imagenes     = mapImagenes($connect);
 
-    
-    foreach ($MASTER_ARTICULOS as $articulo) {
-        $articulo_escapado = str_replace("'", "''", $articulo['ARTICULO']);
-        $articulos_sql[] = "'$articulo_escapado'";
-    }
-    
-    $articulos_str = implode(",", $articulos_sql);
-    
-    if ($ListaGrupo === "B" && $cliente != 'ND') {      
-        foreach ($MASTER_ARTICULOS as $art) {
-            $clientes = array_map('trim', explode(',', $art['CLIENTES_FACT']));
-            if (in_array($cliente, $clientes)) {
-                $Arti_Clientes[$count_clientes] =[
-                    'ARTICULO'  => $art['ARTICULO']
-                ];
-                $count_clientes++;
-            }
-        }
-    }
-
-    
-
-    if ($CODIGO_RUTA == 'F18') {
-        $sql = "SELECT * 
-                FROM GMV_mstr_articulos 
-                WHERE ARTICULO IN (SELECT * FROM DESARROLLO.dbo.tbl_gmv_articulos_f18) 
-                ORDER BY DESCRIPCION ASC";
-    } else {
-
-        $View = in_array($CODIGO_RUTA, ['F02', 'F2802']) ? "view_gmv_articulos_insti" : "GMV_mstr_articulos";
-        $sql = "SELECT * FROM $View WHERE ARTICULO IN ($articulos_str) ORDER BY DESCRIPCION ASC";    
-
-        if (in_array($CODIGO_RUTA, ['F22', 'F02', 'F04'])) {
-            $sql = "SELECT * FROM $View WHERE EXISTENCIA > 1 ORDER BY DESCRIPCION ASC";  
-        }
-    }
-
-    //RUTAS QUE ESTAN SIN VENDEDOR EN GRUPO B PERO REQUIEREN MOSTRAR TODOS LOS PRODUCTOS CON EXISTENCIA PARA NO BLOQUEAR LA APP
-    if (in_array($CODIGO_RUTA, ['F19', 'F20', 'F05', 'F06' , 'F14', 'F02', 'F22', 'F04' ])) {
-        $sql = "SELECT * FROM GMV_mstr_articulos WHERE EXISTENCIA > 1 AND NOT ARTICULO LIKE 'VU%' AND ARTICULO LIKE '1%' ORDER BY CALIFICATIVO,DESCRIPCION ASC";
-
-    }
-
-
-    
-
-    $query = $sqlsrv->fetchArray($sql, SQLSRV_FETCH_ASSOC);
-
-    $RutaAsignada = $CODIGO_RUTA;
-    $rImagenes = mysqli_fetch_all(mysqli_query($connect, "SELECT product_sku,product_image FROM tbl_product"), MYSQLI_ASSOC);
-
-
-    foreach ($query as $fila) 
-    {            
-
+    $json = array();
+    foreach ($query as $fila) {
         $CODIGO_ARTICULO = $fila["ARTICULO"];
-        $key = array_search($CODIGO_ARTICULO, array_column($rImagenes, 'product_sku'));
-        $set_img = ($key === false) ? "SinImagen.png" : $rImagenes[$key]['product_image'];    
-        
-        $keyLote = array_search($CODIGO_ARTICULO, array_column($LotesVencimiento, 'ARTICULO'));
-        $set_des = ($keyLote === false) ? "N/D" : $LotesVencimiento[$keyLote]['FECHA_VENCIMIENTO']->format('d/m/Y') ;
+        $esVU            = strpos($CODIGO_ARTICULO, "VU") !== false;
+        $GrupArticulo    = $gruposArticulo[$CODIGO_ARTICULO] ?? $grupoSinMaestro;
 
-        $Precio_Articulo = (strpos($CODIGO_ARTICULO, "VU") !== false) ? 1 : $fila['PRECIO_IVA'] ;
-        $Existe_Articulo = (strpos($CODIGO_ARTICULO, "VU") !== false) ? 999 : $fila['EXISTENCIA'] ;
-
-        
-        
-        if (in_array($CODIGO_RUTA, array('F18', 'F04', 'F2804'))) {
-            $Precio_Articulo = $fila['PRECIO_MAYORISTA'];
-            $ListaPrecio = "Nv. Prec. Mayorista";
-        }
-
-        // NIVEL DE PRECIO INSTITUCIONAL
-        if (in_array($CODIGO_RUTA, array('F02', 'F2802'))){
-            $Precio_Articulo = $fila['PRECIO_INSTI'];
-            $ListaPrecio = "Nv. Prec. Institucional";
-        }
-        // NIVEL DE PRECIO CADENA DE FARMACIA
-        if (in_array($CODIGO_RUTA, array('F22', 'F2822'))){
-            $Precio_Articulo = $fila['CADENAS_FARMACIAS'];
-            $RutaAsignada = "F22 - CADENAS";
-            $ListaPrecio = "Nv. Prec. Cadenas Farmacias";
-
-        } else {
-            $RutaAsignada = $NUM_RUTA ;
-        }
-
-        $UnLock = ($ListaGrupo === "B" && $cliente != 'ND'  ) ? (array_search($CODIGO_ARTICULO, array_column($Arti_Clientes, 'ARTICULO')) === false) : true ;
-        
-        $KeyGrupArticulo = array_search($CODIGO_ARTICULO, array_column($MASTER_ARTICULOS, 'ARTICULO'));
-        $GrupArticulo = $MASTER_ARTICULOS[$KeyGrupArticulo]['GRUPOS'] ?? "N/D";
-
-        if ( $GrupArticulo === "B" && $UnLock === false ) {
-            $UnLock = true;
-        }
-        
-        $set_reglas = $fila["REGLAS"];
-
-        if ($set_des != "") {
-            
-            $set_des ='
-                <!DOCTYPE html>
-                    <html>
-                    <head>
-                        <style type="text/css">
-                        .alert-box {
-                            color:#555;
-                            border-radius:10px;
-                            font-family:Tahoma,Geneva,Arial,sans-serif;font-size:18px;
-                            padding:10px 36px;
-                            margin:10px;
-                        }
-                        .alert-box span {
-                            font-weight:bold;
-                            text-transform:uppercase;
-                        }
-                        .error {
-                            border:3px solid #f5aca6;
-                        }
-                        </style>
-                    </head>
-                    <body>
-                        <div class="alert-box error">Fecha de Venc.: '.$set_des.'</div>
-                    </body>
-                </html>';
-        }
-
-        $json[$i] = array(
-            'product_id'            => $fila["ARTICULO"],
-            //'product_name'          => strtoupper($fila['DESCRIPCION']) . " - ( " . $GrupArticulo . " )" ,
-            'product_name'          => strtoupper($fila['DESCRIPCION']),
-            'category_id'           => "20",
-            'category_name'         => "Medicina",
-            'product_price'         => number_format($Precio_Articulo,2,'.',''),
-            'product_status'        => "Available",
-            'product_image'         => $set_img,
-            'product_description'   => $set_des,
-            'product_quantity'      => str_replace(',', '', number_format($Existe_Articulo,2)),
-            'currency_id'           => "105",
-            'tax'                   => "0",
-            'currency_code'         => "NIO",
-            'currency_name'         => "Nicaraguan cordoba oro",
-            'product_bonificado'    => $set_reglas,
-            'product_lotes'         => $Lotes,
-            'product_und'           => $fila["UNIDAD_MEDIDA"],
-            'CALIFICATIVO'          => $fila["CALIFICATIVO"],
-            'ISPROMO'               => $isPromo. ":" . $val_viñeta . ":" . $RutaAsignada,
-            'LAB'                   => $fila["LABORATORIO"],
-            'isUnLock'              => $UnLock,
-            'ListaPrecio'           => $ListaPrecio,
-            'ListaGrupo'            => $GrupArticulo,
-        );
-
-        $i++;
+        $json[] = armarProducto($fila, [
+            'precio'       => $columnaPrecio ? $fila[$columnaPrecio] : ($esVU ? 1 : $fila['PRECIO_IVA']),
+            'existencia'   => $esVU ? 999 : $fila['EXISTENCIA'],
+            'imagen'       => $imagenes[$CODIGO_ARTICULO] ?? "SinImagen.png",
+            'descripcion'  => htmlVencimiento(isset($vencimientos[$CODIGO_ARTICULO]) ? $vencimientos[$CODIGO_ARTICULO]->format('d/m/Y') : "N/D"),
+            'bonificado'   => $fila["REGLAS"],
+            'ruta'         => $RutaAsignada,
+            'unlock'       => true,     // sin bloqueo por cliente
+            'lista_precio' => $ListaPrecio,
+            'lista_grupo'  => $GrupArticulo,
+        ]);
     }
 
-
-    usort($json, function($a, $b) {
-        return $a['isUnLock'] < $b['isUnLock'];
-    });
-
-
-    header('Content-Type: application/json; charset=utf-8');
-    echo $val = str_replace('\\/', '/', json_encode($json));
     $sqlsrv->close();
+    responderJson($json);
 } else if (isset($_GET['get_detalle_pedido'])) {
 
     if ( $_GET['APP_KEY'] !== $env['APP_KEY'] ) {
